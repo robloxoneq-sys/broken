@@ -34,6 +34,11 @@ local enemyNames = {
 local deadEnemies = {}
 local tweenInfo = TweenInfo.new(0.05, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
 
+local capturedSkills = { ["Z"] = nil, ["X"] = nil, ["C"] = nil }
+local skillLooping = { ["Z"] = false, ["X"] = false, ["C"] = false }
+local SKILL_LOOP_SPEED = 0.1 
+local currentKeyDetecting = nil
+
 local function startRemoteLoop()
     if isLooping then return end
     isLooping = true
@@ -46,6 +51,18 @@ local function startRemoteLoop()
     end)
 end
 
+local function startSkillLoop(key, args)
+    if skillLooping[key] then return end
+    skillLooping[key] = true
+    
+    task.spawn(function()
+        while skillLooping[key] and args do
+            targetRemote:FireServer(unpack(args))
+            task.wait(SKILL_LOOP_SPEED)
+        end
+    end)
+end
+
 if not _G.Hooked_Setup then
     _G.Hooked_Setup = true
     local oldFireServer
@@ -53,9 +70,18 @@ if not _G.Hooked_Setup then
         local method = getnamecallmethod()
         local args = {...}
         
-        if self == targetRemote and method == "FireServer" and clickDetected and not isLooping then
-            capturedArgs = args 
-            startRemoteLoop()
+        if self == targetRemote and method == "FireServer" then
+            if clickDetected and not isLooping then
+                capturedArgs = args 
+                startRemoteLoop()
+            end
+            
+            if currentKeyDetecting then
+                local key = currentKeyDetecting
+                capturedSkills[key] = args
+                currentKeyDetecting = nil 
+                startSkillLoop(key, args) 
+            end
         end
         
         return oldFireServer(self, ...)
@@ -106,7 +132,7 @@ local function getNearbyFrostMinions(centerPart)
     return targets
 end
 
-local function attackMonster(target, rootPart, humanoid)
+local function applyVelocityLock(rootPart)
     local velocityLock = rootPart:FindFirstChild("FarmVelocity")
     if not velocityLock then
         velocityLock = Instance.new("BodyVelocity")
@@ -115,6 +141,11 @@ local function attackMonster(target, rootPart, humanoid)
         velocityLock.MaxForce = Vector3.new(math.huge, math.huge, math.huge) 
         velocityLock.Parent = rootPart
     end
+    return velocityLock
+end
+
+local function attackMonster(target, rootPart, humanoid)
+    applyVelocityLock(rootPart)
 
     local targetPivot = target.WorldPivot
     rootPart.CFrame = targetPivot * CFrame.new(0, 1.5, 3)
@@ -163,10 +194,9 @@ local function startMainFarm()
         
         if target then
             local initialPivot = target.WorldPivot
-            
             attackMonster(target, rootPart, humanoid)
             
-            if target.Name == "[Lv.4000] Ragaros" then
+            if target.Name == "[Lv.4000] Frost Minion" then
                 while currentFarmThread == coroutine.running() do
                     local nearbyMinions = getNearbyFrostMinions(initialPivot)
                     if #nearbyMinions == 0 then break end
@@ -180,9 +210,8 @@ local function startMainFarm()
                 end
             end
         else
-            if rootPart:FindFirstChild("FarmVelocity") then
-                rootPart.FarmVelocity:Destroy()
-            end
+            applyVelocityLock(rootPart)
+            rootPart.CFrame = rootPart.CFrame
             task.wait(0.1)
         end
     end
@@ -192,6 +221,11 @@ local function runInputAutomation()
     isLooping = false
     capturedArgs = nil
     clickDetected = false
+    
+    for _, key in ipairs({"Z", "X", "C"}) do
+        skillLooping[key] = false
+        capturedSkills[key] = nil
+    end
 
     local clickConnection
     clickConnection = UserInputService.InputBegan:Connect(function(input)
@@ -207,11 +241,21 @@ local function runInputAutomation()
         task.wait()
         VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Three, false, game)
         task.wait(0.2) 
+        
         VirtualInputManager:SendMouseMoveEvent(960, 540, game)
         task.wait(0.05)
         VirtualInputManager:SendMouseButtonEvent(960, 540, 0, true, game, 0)
         task.wait()
         VirtualInputManager:SendMouseButtonEvent(960, 540, 0, false, game, 0)
+        task.wait(0.5)
+
+        for _, key in ipairs({"Z", "X", "C"}) do
+            currentKeyDetecting = key
+            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode[key], false, game)
+            task.wait(0.05)
+            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode[key], false, game)
+            task.wait(1)
+        end
     end)
 end
 
@@ -273,6 +317,9 @@ local function setupCharacter(character)
     humanoid.Died:Connect(function()
         currentFarmThread = nil
         isLooping = false
+        for key, _ in pairs(skillLooping) do
+            skillLooping[key] = false
+        end
     end)
 end
 
@@ -282,3 +329,76 @@ GuiService:SetGameplayPausedNotificationEnabled(false)
 if lp.Character then
     setupCharacter(lp.Character)
 end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+
+local function GetChar()
+    return LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+end
+
+local Char = GetChar()
+local Head = Char:WaitForChild("Head")
+
+if Head:FindFirstChild("BenText") then
+    Head:FindFirstChild("BenText"):Destroy()
+end
+
+if Char:FindFirstChild("RGB_ESP") then
+    Char:FindFirstChild("RGB_ESP"):Destroy()
+end
+
+local Billboard = Instance.new("BillboardGui")
+Billboard.Name = "BenText"
+Billboard.Parent = Head
+Billboard.Adornee = Head
+Billboard.Size = UDim2.new(6, 0, 1, 0)
+Billboard.StudsOffset = Vector3.new(0, 3, 0)
+Billboard.AlwaysOnTop = true
+
+local Frame = Instance.new("Frame")
+Frame.Parent = Billboard
+Frame.BackgroundTransparency = 1
+Frame.Size = UDim2.new(1, 0, 1, 0)
+
+local Text = Instance.new("TextLabel")
+Text.Parent = Frame
+Text.BackgroundTransparency = 1
+Text.Size = UDim2.new(0.72, 0, 1, 0)
+Text.Position = UDim2.new(0, 0, 0, 0)
+Text.Text = "BenJaMinX"
+Text.TextScaled = true
+Text.Font = Enum.Font.GothamBold
+
+local Img = Instance.new("ImageLabel")
+Img.Parent = Frame
+Img.BackgroundTransparency = 1
+Img.Size = UDim2.new(0.25, 0, 0.8, 0)
+Img.Position = UDim2.new(0.73, 0, 0.1, 0)
+Img.Image = "rbxassetid://130000599184953"
+Img.ScaleType = Enum.ScaleType.Fit
+
+task.spawn(function()
+    while true do
+        local t = tick()
+        local col = Color3.fromHSV((t % 4) / 4, 1, 1)
+        Text.TextColor3 = col
+        task.wait()
+    end
+end)
+
+local HL = Instance.new("Highlight")
+HL.Name = "RGB_ESP"
+HL.FillTransparency = 1
+HL.OutlineTransparency = 0
+HL.Parent = Char
+
+task.spawn(function()
+    while true do
+        local t = tick()
+        HL.OutlineColor = Color3.fromHSV((t % 4) / 4, 1, 1)
+        task.wait()
+    end
+end)
