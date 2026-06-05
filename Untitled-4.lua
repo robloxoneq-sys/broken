@@ -21,7 +21,7 @@ local enemyNames = {
     "[Lv.150] NameLess Hero",
     "[Lv.750] Moraros",
     "[Lv.3000] Magador",
-    "[Lv.4000] Frost Minion",
+    "[Lv.4000] Ragaros",
     "[Lv.6000] Velik",
     "[Lv.15000] Hraegon",
     "[Lv.15000] Niflor",
@@ -96,9 +96,9 @@ local function getNearbyFrostMinions(centerPart)
     if not centerPart then return targets end
     
     for _, child in ipairs(enemyService:GetChildren()) do
-        if child.Name == "[Lv.4000] Frost Minion" and isAlive(child) then
+        if child.Name == "[Lv.4000] Ragaros" and isAlive(child) then
             local distance = (centerPart.Position - child.WorldPivot.Position).Magnitude
-            if distance <= 300 then
+            if distance <= 1 then
                 table.insert(targets, child)
             end
         end
@@ -166,7 +166,7 @@ local function startMainFarm()
             
             attackMonster(target, rootPart, humanoid)
             
-            if target.Name == "[Lv.4000] Frost Minion" then
+            if target.Name == "[Lv.4000] Ragaros" then
                 while currentFarmThread == coroutine.running() do
                     local nearbyMinions = getNearbyFrostMinions(initialPivot)
                     if #nearbyMinions == 0 then break end
